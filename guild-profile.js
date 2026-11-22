@@ -4,9 +4,17 @@
     const skillsStatus = document.getElementById('guild-skills-status');
     const skillsContainer = document.getElementById('guild-skills-data');
     const text = (id, value) => { document.getElementById(id).textContent = value; };
+    const snapshotUrls = [
+        'https://raw.githubusercontent.com/DelfinoRT/FairyLegion/main/data/guild.json',
+        '/data/guild.json'
+    ];
+    const refreshInterval = 5 * 60 * 1000;
+    let displayedSnapshot;
+    let refreshing = false;
 
     function renderSkills(id, skills) {
         const container = document.getElementById(id);
+        container.replaceChildren();
         if (!skills.length) {
             const empty = document.createElement('p');
             empty.textContent = 'No hay habilidades disponibles en esta categoría.';
@@ -36,8 +44,11 @@
         }
     }
 
-    async function loadGuildProfile() {
-        const response = await fetch('/data/guild.json', { cache: 'no-cache' });
+    async function fetchSnapshot(url) {
+        const response = await fetch(url, {
+            cache: 'no-cache',
+            signal: AbortSignal.timeout(4000)
+        });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const profile = await response.json();
         const updated = new Date(profile.updatedAt);
@@ -51,10 +62,14 @@
             typeof profile.recruiting !== 'boolean' || !Array.isArray(profile.languages) ||
             !profile.languages.every(value => typeof value === 'string') ||
             !Array.isArray(profile.tags) || !profile.tags.every(value => typeof value === 'string') ||
-            Number.isNaN(updated.getTime())) {
+            typeof profile.updatedAt !== 'string' || Number.isNaN(updated.getTime())) {
             throw new Error('La copia del perfil no es válida.');
         }
 
+        return { profile, updated };
+    }
+
+    function renderSnapshot({ profile, updated }) {
         text('guild-name', profile.name);
         text('guild-description', profile.description);
         text('guild-world', profile.world);
@@ -70,31 +85,64 @@
         text('guild-tags', profile.tags.join(', ') || 'No especificados');
         text('guild-recruitment-terms', `Rango de ingreso: ${profile.recruitment.rank} · Nivel mínimo: ${profile.recruitment.minimumLevel} · Impuesto configurado: ${profile.recruitment.tax}% · Impuesto efectivo: ${profile.recruitment.effectiveTax}%`);
         text('guild-requirements', profile.recruitment.requirements || 'Sin requisitos escritos.');
-        text('guild-updated', `Copia del perfil oficial actualizada el ${new Intl.DateTimeFormat('es', {
-            dateStyle: 'long', timeStyle: 'short'
-        }).format(updated)}. Los datos no son en tiempo real.`);
         dataContainer.hidden = false;
         status.hidden = true;
         const validSkill = skill => skill && typeof skill.name === 'string' && skill.name &&
             ['tier', 'maximum', 'cost', 'requiredLevel'].every(key => Number.isSafeInteger(skill[key]) && skill[key] >= 0) &&
             skill.maximum > 0 && skill.tier <= skill.maximum && Number.isFinite(skill.bonus) && skill.bonus >= 0 &&
             (skill.nextBonus === null || (Number.isFinite(skill.nextBonus) && skill.nextBonus >= 0));
-        if (!profile.skills || !Array.isArray(profile.skills.general) ||
-            !profile.skills.general.every(validSkill)) {
-            throw new Error('La copia de habilidades no es válida o aún no está disponible.');
+        if (!Array.isArray(profile.skills?.general) || !profile.skills.general.every(validSkill)) {
+            skillsContainer.hidden = true;
+            skillsStatus.hidden = false;
+            skillsStatus.textContent = 'No se pudieron cargar las habilidades. Consulta el registro oficial.';
+            return;
         }
         renderSkills('guild-skills-general', profile.skills.general);
         skillsContainer.hidden = false;
         skillsStatus.hidden = true;
     }
 
-    loadGuildProfile().catch(error => {
-        console.error('No se pudo cargar el perfil del gremio:', error);
-        if (!dataContainer.hidden) {
-            skillsStatus.textContent = 'No se pudieron cargar las habilidades. Consulta el registro oficial.';
-        } else {
-            status.textContent = 'No se pudo cargar la copia del gremio. Consulta el registro oficial.';
-            skillsStatus.textContent = 'No se pudieron cargar las habilidades. Consulta el registro oficial.';
+    function renderUpdatedTime(updated) {
+        const updatedLabel = new Intl.DateTimeFormat('es', {
+            dateStyle: 'long', timeStyle: 'short'
+        }).format(updated);
+        const stale = Date.now() - updated.getTime() > 24 * 60 * 60 * 1000;
+        text('guild-updated', stale
+            ? `Datos desactualizados. Última consulta el ${updatedLabel}. Consulta el perfil oficial para ver los datos actuales.`
+            : `Copia del perfil oficial actualizada el ${updatedLabel}. Los datos no son en tiempo real.`);
+    }
+
+    async function refreshGuildProfile() {
+        if (refreshing) return;
+        refreshing = true;
+        try {
+            const results = await Promise.allSettled(snapshotUrls.map(fetchSnapshot));
+            let newest = displayedSnapshot;
+            for (const result of results) {
+                if (result.status === 'fulfilled' && (!newest || result.value.updated > newest.updated)) {
+                    newest = result.value;
+                }
+            }
+            if (!newest) {
+                status.textContent = 'No se pudo cargar la copia del gremio. Consulta el registro oficial.';
+                skillsStatus.textContent = 'No se pudieron cargar las habilidades. Consulta el registro oficial.';
+                return;
+            }
+            if (newest !== displayedSnapshot) {
+                renderSnapshot(newest);
+                displayedSnapshot = newest;
+            }
+            renderUpdatedTime(newest.updated);
+        } finally {
+            refreshing = false;
         }
+    }
+
+    refreshGuildProfile();
+    setInterval(() => {
+        if (!document.hidden) refreshGuildProfile();
+    }, refreshInterval);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshGuildProfile();
     });
 })();

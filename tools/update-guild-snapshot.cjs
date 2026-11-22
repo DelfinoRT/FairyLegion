@@ -8,6 +8,8 @@ const apiUrl = `${origin}/index.php/guildsystem/api`;
 const outputPath = path.join(__dirname, '..', 'data', 'guild.json');
 const userAgent = 'FairyLegionGuildSnapshot/1.0 (+https://www.fairylegion.com/)';
 
+class TemporaryUpstreamError extends Error {}
+
 function extractToken(html) {
     const bootstrap = html.match(/data-bootstrap="([^"]+)"/);
     const token = bootstrap && bootstrap[1].match(/&quot;csrfToken&quot;:&quot;([a-f0-9]+)&quot;/i);
@@ -86,19 +88,36 @@ function validateSkill(skill) {
 }
 
 async function updateSnapshot({ request = fetch, destination = outputPath } = {}) {
-    const page = await request(profileUrl, {
-        headers: { 'User-Agent': userAgent },
-        redirect: 'error',
-        signal: AbortSignal.timeout(20000)
-    });
-    if (!page.ok) throw new Error(`Página oficial: HTTP ${page.status}`);
+    async function requestUpstream(url, options, label) {
+        let response;
+        try {
+            response = await request(url, {
+                ...options,
+                redirect: 'manual',
+                signal: AbortSignal.timeout(20000)
+            });
+        } catch (error) {
+            const detail = error.cause?.code || error.name;
+            throw new TemporaryUpstreamError(`${label}: error de conexión (${detail}).`);
+        }
+        if (!response.ok) {
+            const ErrorType = response.status === 408 || response.status >= 500
+                ? TemporaryUpstreamError : Error;
+            throw new ErrorType(`${label}: HTTP ${response.status}`);
+        }
+        return response;
+    }
+
+    const page = await requestUpstream(profileUrl, {
+        headers: { 'User-Agent': userAgent }
+    }, 'Página oficial');
     const token = extractToken(await page.text());
     const cookies = page.headers.getSetCookie().map(cookie => cookie.split(';', 1)[0]).join('; ');
     if (!cookies) throw new Error('La página oficial no proporcionó una sesión.');
 
     let sequence = 0;
     async function query(hook, payload) {
-        const response = await request(apiUrl, {
+        const response = await requestUpstream(apiUrl, {
             method: 'POST',
             headers: {
                 'User-Agent': userAgent,
@@ -112,11 +131,8 @@ async function updateSnapshot({ request = fetch, destination = outputPath } = {}
                 action: 'query', worldId: '0', characterId: '0', accountScope: '',
                 sessionEpoch: '', requestId: `web:1:${++sequence}`, hook,
                 payload: { filters: {}, cursor: 1, limit: 20, guildId, visibilityContext: 'public', ...payload }
-            }),
-            redirect: 'error',
-            signal: AbortSignal.timeout(20000)
-        });
-        if (!response.ok) throw new Error(`API oficial (${hook}): HTTP ${response.status}`);
+            })
+        }, `API oficial (${hook})`);
         const wrapper = await response.json();
         if (wrapper.ok !== true || wrapper.result?.ok !== true) {
             throw new Error(`La API oficial rechazó ${hook}: ${wrapper.error?.message || 'respuesta inválida'}`);
@@ -165,9 +181,14 @@ async function updateSnapshot({ request = fetch, destination = outputPath } = {}
 
 if (require.main === module) {
     updateSnapshot().catch(error => {
-        const cause = error.cause && (error.cause.code || error.cause.message);
-        console.error('No se actualizó la copia del gremio:', error.message + (cause ? ` (${cause})` : ''));
-        process.exitCode = 1;
+        const message = `No se actualizó la copia del gremio: ${error.message}`;
+        console.error(message);
+        if (process.env.GITHUB_ACTIONS === 'true') {
+            const severity = error instanceof TemporaryUpstreamError ? 'warning' : 'error';
+            const annotation = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+            console.log(`::${severity}::${annotation}`);
+        }
+        process.exitCode = error instanceof TemporaryUpstreamError ? 75 : 1;
     });
 }
 

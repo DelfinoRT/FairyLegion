@@ -1,13 +1,13 @@
 {
-  "updatedAt": "2026-11-12T07:06:20.526Z",
+  "updatedAt": "2026-11-22T13:04:57.232Z",
   "name": "FAIRY LEGION",
   "world": "Diamond",
   "leader": "Nemesis",
-  "level": 7,
-  "experience": "76225576",
+  "level": 9,
+  "experience": "131893190",
   "points": 0,
-  "members": 1299,
-  "online": 15,
+  "members": 1301,
+  "online": 12,
   "createdAt": 1609622962,
   "recruiting": true,
   "recruitment": {
@@ -33,12 +33,12 @@
       {
         "id": "trainer_exp",
         "name": "Trainer EXP",
-        "tier": 1,
+        "tier": 2,
         "maximum": 5,
-        "bonus": 1,
-        "nextBonus": 2,
+        "bonus": 2,
+        "nextBonus": 3,
         "cost": 1,
-        "requiredLevel": 5
+        "requiredLevel": 10
       },
       {
         "id": "pokemon_exp",
@@ -53,12 +53,12 @@
       {
         "id": "loot",
         "name": "Loot",
-        "tier": 1,
+        "tier": 2,
         "maximum": 4,
-        "bonus": 5,
-        "nextBonus": 10,
+        "bonus": 10,
+        "nextBonus": 15,
         "cost": 1,
-        "requiredLevel": 8
+        "requiredLevel": 15
       },
       {
         "id": "catch",
