@@ -8,6 +8,7 @@ const apiUrl = `${origin}/index.php/guildsystem/api`;
 const outputPath = path.join(__dirname, '..', 'data', 'guild.json');
 const userAgent = 'FairyLegionGuildSnapshot/1.0 (+https://www.fairylegion.com/)';
 const requestTimeoutMs = 20_000;
+const connectTimeoutMs = 18_000;
 
 class TemporaryUpstreamError extends Error {}
 
@@ -88,7 +89,19 @@ function validateSkill(skill) {
     };
 }
 
-async function updateSnapshot({ request = fetch, destination = outputPath } = {}) {
+async function updateSnapshot({ request, destination = outputPath } = {}) {
+    if (request) return collectSnapshot(request, destination);
+
+    const { Agent, fetch } = require('undici');
+    const dispatcher = new Agent({ connectTimeout: connectTimeoutMs });
+    try {
+        await collectSnapshot((url, options) => fetch(url, { ...options, dispatcher }), destination);
+    } finally {
+        await dispatcher.destroy();
+    }
+}
+
+async function collectSnapshot(request, destination) {
     async function requestUpstream(url, options, label, readBody) {
         const started = performance.now();
         const signal = AbortSignal.timeout(requestTimeoutMs);

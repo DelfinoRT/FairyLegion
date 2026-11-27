@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
+      - name: Instalar dependencias del actualizador
+        run: npm ci --prefix tools
       - name: Validar el actualizador
         run: node --test tools/update-guild-snapshot.test.cjs
       - name: Consultar el perfil público

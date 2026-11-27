@@ -1,0 +1,7 @@
+{
+  "name": "fairylegion-tools",
+  "private": true,
+  "dependencies": {
+    "undici": "7.30.2"
+  }
+}

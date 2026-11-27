@@ -32,6 +32,7 @@ Prueba la ejecución manual y verifica la fecha de la copia en la portada.
 Para probarlo localmente se requiere Node.js 24 o posterior:
 
 ```sh
+npm ci --prefix tools
 node --test tools/update-guild-snapshot.test.cjs
 node tools/update-guild-snapshot.cjs
 ```
