@@ -89,6 +89,18 @@ test('mantiene la copia anterior si la consulta o validación falla', async () =
             text: async () => '<section data-bootstrap="{&quot;csrfToken&quot;:&quot;abc123&quot;}">',
             headers: { getSetCookie: () => ['PHPSESSID=test; path=/'] }
         };
+        await assert.rejects(updateSnapshot({
+            destination,
+            request: async () => ({
+                ...page,
+                text: async () => {
+                    throw new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } });
+                }
+            })
+        }), error => error.constructor.name === 'TemporaryUpstreamError' &&
+            /Página oficial .*error al leer el cuerpo \(UND_ERR_SOCKET\)/.test(error.message));
+        assert.equal(await fs.readFile(destination, 'utf8'), 'copia anterior');
+
         for (const response of [
             { ok: false, status: 500 },
             { ok: true, json: async () => ({ ok: true, result: { ok: true, data: {} } }) }

@@ -7,6 +7,7 @@ const profileUrl = `${origin}/index.php/guildsystem/index/0/${guildId}`;
 const apiUrl = `${origin}/index.php/guildsystem/api`;
 const outputPath = path.join(__dirname, '..', 'data', 'guild.json');
 const userAgent = 'FairyLegionGuildSnapshot/1.0 (+https://www.fairylegion.com/)';
+const requestTimeoutMs = 20_000;
 
 class TemporaryUpstreamError extends Error {}
 
@@ -88,39 +89,53 @@ function validateSkill(skill) {
 }
 
 async function updateSnapshot({ request = fetch, destination = outputPath } = {}) {
-    async function requestUpstream(url, options, label) {
+    async function requestUpstream(url, options, label, readBody) {
+        const started = performance.now();
+        const signal = AbortSignal.timeout(requestTimeoutMs);
+        const context = () => `${label} (${url}, ${Math.round(performance.now() - started)} ms)`;
+        function networkError(error, phase) {
+            const detail = signal.aborted ? 'TimeoutError' : error.cause?.code || error.code || error.name;
+            return new TemporaryUpstreamError(`${context()}: error al ${phase} (${detail}).`, { cause: error });
+        }
         let response;
         try {
             response = await request(url, {
                 ...options,
                 redirect: 'manual',
-                signal: AbortSignal.timeout(20000)
+                signal
             });
         } catch (error) {
-            const detail = error.cause?.code || error.name;
-            throw new TemporaryUpstreamError(`${label}: error de conexión (${detail}).`);
+            throw networkError(error, 'conectar o recibir las cabeceras');
         }
         if (!response.ok) {
             const ErrorType = response.status === 408 || response.status >= 500
                 ? TemporaryUpstreamError : Error;
-            throw new ErrorType(`${label}: HTTP ${response.status}`);
+            throw new ErrorType(`${context()}: HTTP ${response.status}`);
         }
-        return response;
+        try {
+            return { response, body: await readBody(response) };
+        } catch (error) {
+            if (error instanceof SyntaxError) {
+                throw new Error(`${context()}: JSON inválido.`, { cause: error });
+            }
+            throw networkError(error, 'leer el cuerpo');
+        }
     }
 
-    const page = await requestUpstream(profileUrl, {
-        headers: { 'User-Agent': userAgent }
-    }, 'Página oficial');
-    const token = extractToken(await page.text());
+    const { response: page, body: html } = await requestUpstream(profileUrl, {
+        headers: { 'User-Agent': userAgent, 'Accept': 'text/html' }
+    }, 'Página oficial', response => response.text());
+    const token = extractToken(html);
     const cookies = page.headers.getSetCookie().map(cookie => cookie.split(';', 1)[0]).join('; ');
     if (!cookies) throw new Error('La página oficial no proporcionó una sesión.');
 
     let sequence = 0;
     async function query(hook, payload) {
-        const response = await requestUpstream(apiUrl, {
+        const { body: wrapper } = await requestUpstream(apiUrl, {
             method: 'POST',
             headers: {
                 'User-Agent': userAgent,
+                'Accept': 'application/json',
                 'Content-Type': 'application/json',
                 'Origin': origin,
                 'Referer': profileUrl,
@@ -132,8 +147,7 @@ async function updateSnapshot({ request = fetch, destination = outputPath } = {}
                 sessionEpoch: '', requestId: `web:1:${++sequence}`, hook,
                 payload: { filters: {}, cursor: 1, limit: 20, guildId, visibilityContext: 'public', ...payload }
             })
-        }, `API oficial (${hook})`);
-        const wrapper = await response.json();
+        }, `API oficial (${hook})`, response => response.json());
         if (wrapper.ok !== true || wrapper.result?.ok !== true) {
             throw new Error(`La API oficial rechazó ${hook}: ${wrapper.error?.message || 'respuesta inválida'}`);
         }
