@@ -620,6 +620,14 @@
     ]
   },
   {
+    "name": "Shiny Coalossal",
+    "sprite": "ColeccionSilvarion/shinyCoalossal.gif",
+    "types": [
+      "Rock",
+      "Fire"
+    ]
+  },
+  {
     "name": "Shiny Cofagrigus",
     "sprite": "ColeccionSilvarion/shinyCofagrigus.gif",
     "types": [
