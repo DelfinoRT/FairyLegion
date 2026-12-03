@@ -593,7 +593,7 @@
     "name": "Shiny Chandelure",
     "sprite": "ColeccionSilvarion/shinyChandelure.gif",
     "types": [
-      "Dark",
+      "Ghost",
       "Fire"
     ]
   },
